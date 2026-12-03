@@ -27,6 +27,44 @@ the bottom, voltage levels as bands, horizontal busbars, vertical feeders, and n
 | `tomli` ≥ 2.0 | TOML loader, Python 3.10 only | MIT |
 | `pytest` ≥ 7 | tests, only with `[dev]` | MIT |
 
+## Windows: installer / sld.exe (no Python needed)
+
+[Releases](https://github.com/TimPaasche/Single-Line-Diagram/releases) provide
+`sld-<version>-setup.exe` (installer) and `sld-<version>-windows-portable.zip`. Python is not
+required, everything is bundled in `sld.exe`.
+
+The installer asks for the target directory (default `Documents\Single-Line-Diagram`, no admin
+rights needed) and creates:
+
+```
+sld.exe                    double-click: render all configs
+Configs\                   your configurations (.yaml/.yml/.json/.toml)
+Configs\sld.schema.json    JSON schema for the editor
+Configs\Beispiele\         example configurations
+Outputs\                   generated diagrams
+```
+
+* **Double-click `sld.exe`** (or start menu "Alle Configs rendern"): every configuration in
+  `Configs` (including subfolders) is written as PDF to `Outputs`, keeping the folder structure. The
+  window stays open until Enter is pressed.
+* **Command line**: all commands and flags work as described above, e.g.
+  `sld.exe render D:\Projects\plant.yaml -o D:\Projects\plant.pdf --paper A3` or
+  `sld.exe batch D:\Projects\Configs -o D:\Projects\Plots --format svg --format pdf`.
+  Optionally the installer adds the directory to `PATH`, then `sld …` is enough.
+* Uninstalling keeps `Configs` and `Outputs` with your own files.
+
+**Building a release** (maintainers): push a tag, `.github/workflows/release.yml` does the rest
+(tests, PyInstaller, Inno Setup, GitHub release):
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Locally on Windows: `pip install . pyinstaller`, then in `packaging\`
+`pyinstaller --noconfirm --distpath ..\dist --workpath ..\build sld.spec` and
+`iscc /DAppVersion=0.2.0 sld.iss` ([Inno Setup 6](https://jrsoftware.org/isinfo.php)).
+
 ## Installation
 
 ### Option A: `git clone`
@@ -87,6 +125,7 @@ sld schema -o sld.schema.json
 | Command | Purpose |
 |---|---|
 | `sld render <file> [-o out.svg] [--format svg/png/pdf] [--theme din/simple] [--paper auto/A5/A4/A3/none] [--orientation auto/landscape/portrait] [--dpi 200] [--strict]` | Draw the diagram. The format is taken from `--format` or the file extension. Nothing is written if there are errors. |
+| `sld batch [folder] [-o output] [--format pdf] [--format svg …] [--theme …] [--paper …] [--orientation …] [--dpi …] [--strict]` | Render all `.yaml/.yml/.json/.toml` files of a folder (recursively). Default: `Configs` → `Outputs` (in the working directory, or next to `sld.exe`), format PDF. Faulty files are reported and skipped, exit code 1. |
 | `sld validate <file> [--strict]` | Check a configuration. Exit code 1 on errors, with `--strict` also on warnings. |
 | `sld list-components [-v]` | Show registered components and their parameters |
 | `sld schema [-o file]` | Export the JSON schema for editor auto-completion |

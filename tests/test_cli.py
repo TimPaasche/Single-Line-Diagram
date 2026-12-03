@@ -106,3 +106,50 @@ def test_plugin_component_without_core_change(tmp_path, monkeypatch, capsys):
     finally:
         unregister("heat_pump")
         sys.modules.pop("my_heatpump", None)
+
+
+def _batch_tree(tmp_path):
+    cfg = tmp_path / "Configs"
+    (cfg / "sub").mkdir(parents=True)
+    for f in EXAMPLE_FILES:
+        (cfg / "sub" / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+    (cfg / "sld.schema.json").write_text("{}", encoding="utf-8")  # wird übersprungen
+    (cfg / "notiz.txt").write_text("x", encoding="utf-8")  # wird übersprungen
+    return cfg
+
+
+def test_batch_explicit_dirs(tmp_path, capsys):
+    cfg = _batch_tree(tmp_path)
+    out = tmp_path / "plots"
+    assert main(["batch", str(cfg), "-o", str(out), "--format", "svg", "--format", "pdf"]) == 0
+    for f in EXAMPLE_FILES:
+        stem = f.stem
+        if sum(g.stem == stem for g in EXAMPLE_FILES) > 1:
+            stem = f"{stem}_{f.suffix.lstrip('.')}"
+        assert (out / "sub" / f"{stem}.svg").exists()
+        assert (out / "sub" / f"{stem}.pdf").exists()
+    assert not list(out.rglob("sld.schema*"))
+    assert f"{len(EXAMPLE_FILES)} von {len(EXAMPLE_FILES)}" in capsys.readouterr().out
+
+
+def test_batch_defaults_and_errors(tmp_path, monkeypatch, capsys):
+    cfg = _batch_tree(tmp_path)
+    (cfg / "kaputt.yaml").write_text("nodes:\n  - {id: n, type: load}\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert main(["batch"]) == 1  # ein fehlerhaftes File -> Exit 1, Rest wird trotzdem gerendert
+    out = tmp_path / "Outputs"
+    assert len(list(out.rglob("*.pdf"))) == len(EXAMPLE_FILES)
+    assert "kaputt.yaml: nicht gerendert" in capsys.readouterr().out
+
+
+def test_no_args_in_frozen_exe_runs_batch(tmp_path, monkeypatch):
+    _batch_tree(tmp_path)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "sld.exe"))
+    monkeypatch.setattr(sys, "stdin", None)
+    assert main([]) == 0
+    assert list((tmp_path / "Outputs").rglob("*.pdf"))
+
+
+def test_batch_missing_input(tmp_path):
+    assert main(["batch", str(tmp_path / "gibtsnicht")]) == 2
