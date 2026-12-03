@@ -187,7 +187,8 @@ Komplette Beispiele: `examples/01_pv_niederspannung.yaml`, `examples/02_pv_speic
 
 ## Fragen beantworten
 
-- Kommandos: `sld render`, `sld validate`, `sld list-components -v`, `sld schema -o sld.schema.json`,
+- Kommandos: `sld render`, `sld batch` (ganzer Ordner, Vorgabe `Configs` → `Outputs`, auch beim
+  Doppelklick auf `sld.exe`), `sld validate`, `sld list-components -v`, `sld schema -o sld.schema.json`,
   `sld --plugin modul …`. Optionen und Python-API siehe [reference.md](reference.md) bzw. `README.md`.
 - Fehlermeldungen haben das Format `datei:zeile: FEHLER [E007] Knoten 'x': …` – Code in der
   Tabelle in [reference.md](reference.md) nachschlagen und die Ursache konkret erklären.

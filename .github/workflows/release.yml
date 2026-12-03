@@ -1,0 +1,91 @@
+name: Release
+
+# Ein Tag "v1.2.3" pushen -> Windows-exe + Installer bauen und als GitHub-Release veröffentlichen.
+# Manuell gestartet (workflow_dispatch) wird nur gebaut, die Dateien liegen dann als Artefakt am Lauf.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Version bestimmen
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") { $v = "${{ github.ref_name }}".TrimStart("v") }
+          else { $v = (Select-String -Path pyproject.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value + ".dev${{ github.run_number }}" }
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append
+          (Get-Content pyproject.toml) -replace '^version = ".*"', "version = `"$v`"" | Set-Content pyproject.toml
+          Write-Host "Version: $v"
+
+      - name: Abhängigkeiten installieren
+        run: |
+          python -m pip install --upgrade pip
+          pip install ".[dev]" pyinstaller
+
+      - name: Tests
+        run: pytest -q
+
+      - name: sld.exe bauen (PyInstaller)
+        working-directory: packaging
+        run: pyinstaller --noconfirm --clean --distpath ../dist --workpath ../build sld.spec
+
+      - name: sld.exe prüfen
+        run: |
+          dist\sld.exe --version
+          New-Item -ItemType Directory -Force smoke\Configs | Out-Null
+          Copy-Item dist\sld.exe smoke\
+          Copy-Item examples\* smoke\Configs\
+          Push-Location $env:RUNNER_TEMP
+          & "$env:GITHUB_WORKSPACE\smoke\sld.exe" batch "$env:GITHUB_WORKSPACE\smoke\Configs" -o "$env:GITHUB_WORKSPACE\smoke\Outputs" --format pdf --format svg --format png
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Pop-Location
+          Get-ChildItem smoke\Outputs
+
+      - name: Installer bauen (Inno Setup)
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup --no-progress -y
+            $env:Path += ";${env:ProgramFiles(x86)}\Inno Setup 6"
+          }
+          iscc /DAppVersion=$env:VERSION packaging\sld.iss
+
+      - name: Portable ZIP bauen
+        run: |
+          $p = "portable\Single-Line-Diagram"
+          New-Item -ItemType Directory -Force "$p\Configs\Beispiele", "$p\Outputs" | Out-Null
+          Copy-Item dist\sld.exe, README.md $p
+          Copy-Item LICENSE "$p\LICENSE.txt"
+          Copy-Item sld.schema.json "$p\Configs"
+          Copy-Item examples\* "$p\Configs\Beispiele"
+          Compress-Archive -Path $p -DestinationPath "dist\sld-$env:VERSION-windows-portable.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sld-${{ env.VERSION }}-windows
+          path: |
+            dist/sld-*-setup.exe
+            dist/sld-*-portable.zip
+
+      - name: GitHub-Release veröffentlichen
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: sld ${{ env.VERSION }}
+          generate_release_notes: true
+          files: |
+            dist/sld-*-setup.exe
+            dist/sld-*-portable.zip

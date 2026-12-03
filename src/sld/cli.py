@@ -1,4 +1,9 @@
-"""Kommandozeile: sld render | validate | list-components | schema."""
+"""Kommandozeile: sld render | batch | validate | list-components | schema.
+
+Ohne Argumente (z. B. Doppelklick auf die gebaute ``sld.exe``) werden alle
+Konfigurationen aus ``Configs`` nach ``Outputs`` neben der Programmdatei
+gerendert, siehe :func:`default_batch_dirs`.
+"""
 
 from __future__ import annotations
 
@@ -35,6 +40,113 @@ def cmd_validate(args) -> int:
     n_warn = len(issues) - n_err
     print(f"{args.config}: {'ungültig' if errors else 'gültig'} ({n_err} Fehler, {n_warn} Warnungen)")
     return EXIT_INVALID if errors else EXIT_OK
+
+
+CONFIG_SUFFIXES = (".yaml", ".yml", ".json", ".toml")
+DEFAULT_CONFIG_DIR = "Configs"
+DEFAULT_OUTPUT_DIR = "Outputs"
+
+
+def is_frozen() -> bool:
+    """True in der mit PyInstaller gebauten Programmdatei."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def app_dir() -> Path:
+    """Verzeichnis der Programmdatei (gebaute exe), sonst das Arbeitsverzeichnis."""
+    return Path(sys.executable).resolve().parent if is_frozen() else Path.cwd()
+
+
+def default_batch_dirs() -> tuple[Path, Path]:
+    base = app_dir()
+    return base / DEFAULT_CONFIG_DIR, base / DEFAULT_OUTPUT_DIR
+
+
+def find_configs(folder: Path) -> list[Path]:
+    """Alle Konfigurationsdateien unterhalb von ``folder`` (rekursiv, ohne JSON-Schemas)."""
+    out = []
+    for p in sorted(folder.rglob("*")):
+        if not p.is_file() or p.suffix.lower() not in CONFIG_SUFFIXES:
+            continue
+        if p.name.lower().endswith(".schema.json") or any(part.startswith(".") for part in p.relative_to(folder).parts):
+            continue
+        out.append(p)
+    return out
+
+
+def cmd_batch(args) -> int:
+    from sld.io import load
+    from sld.render import render
+    from sld.schema import validate
+
+    default_in, default_out = default_batch_dirs()
+    src = Path(args.input) if args.input else default_in
+    dst = Path(args.output) if args.output else (src.parent / DEFAULT_OUTPUT_DIR if args.input else default_out)
+    formats = list(dict.fromkeys(args.format or ["pdf"]))
+
+    if not src.is_dir():
+        if args.input:
+            print(f"Eingabeordner nicht gefunden: {src}", file=sys.stderr)
+            return EXIT_USAGE
+        src.mkdir(parents=True, exist_ok=True)
+    configs = find_configs(src)
+    if not configs:
+        print(f"Keine Konfigurationen ({', '.join(CONFIG_SUFFIXES)}) in {src} gefunden.")
+        return EXIT_OK
+
+    # gleiche Namen mit unterschiedlicher Endung (a.yaml, a.json) nicht überschreiben
+    stems: dict[Path, int] = {}
+    for c in configs:
+        key = c.relative_to(src).with_suffix("")
+        stems[key] = stems.get(key, 0) + 1
+
+    print(f"Eingabe: {src}\nAusgabe: {dst}\n")
+    failed = 0
+    for cfg in configs:
+        rel = cfg.relative_to(src)
+        stem = rel.with_suffix("")
+        if stems[stem] > 1:
+            stem = stem.with_name(f"{stem.name}_{cfg.suffix.lstrip('.').lower()}")
+        try:
+            diagram = load(cfg)
+            issues = validate(diagram)
+        except ConfigError as exc:
+            issues, diagram = exc.issues, None
+        _print_issues(issues)
+        if diagram is None or any(i.is_error or args.strict for i in issues):
+            print(f"FEHLER  {rel}: nicht gerendert")
+            failed += 1
+            continue
+        written = []
+        for fmt in formats:
+            out = dst / stem.with_suffix(f".{fmt}")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                layout = render(diagram, out, fmt=fmt, theme=args.theme, dpi=args.dpi, paper=args.paper, orientation=args.orientation)
+            except Exception as exc:  # noqa: BLE001 - eine defekte Datei soll den Lauf nicht abbrechen
+                print(f"FEHLER  {rel}: {exc}", file=sys.stderr)
+                failed += 1
+                break
+            if fmt == formats[0]:
+                for w in layout.warnings:
+                    w.filename = w.filename or str(cfg)
+                _print_issues(layout.warnings)
+            written.append(out.relative_to(dst).as_posix())
+        else:
+            print(f"OK      {rel} -> {', '.join(written)}")
+    ok = len(configs) - failed
+    print(f"\n{ok} von {len(configs)} Konfigurationen gerendert" + (f", {failed} fehlerhaft." if failed else "."))
+    return EXIT_INVALID if failed else EXIT_OK
+
+
+def _add_render_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--theme", choices=["din", "simple"], help="überschreibt diagram.theme")
+    p.add_argument("--paper", choices=["auto", "A5", "A4", "A3", "none"], help="Blattformat, überschreibt diagram.paper")
+    p.add_argument(
+        "--orientation", choices=["auto", "landscape", "portrait"], help="Ausrichtung, überschreibt diagram.orientation"
+    )
+    p.add_argument("--dpi", type=int, default=200, help="Auflösung für PNG")
+    p.add_argument("--strict", action="store_true", help="Warnungen wie Fehler behandeln")
 
 
 def cmd_render(args) -> int:
@@ -102,8 +214,25 @@ def cmd_schema(args) -> int:
     return EXIT_OK
 
 
+def app_version() -> str:
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("sld")
+    except PackageNotFoundError:
+        return "unbekannt"
+
+
+def _pause() -> None:
+    try:
+        input("\nZum Beenden Enter drücken …")
+    except (EOFError, KeyboardInterrupt):
+        pass
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sld", description="Einlinienschaltplan-Generator")
+    p.add_argument("--version", action="version", version=f"%(prog)s {app_version()}")
     p.add_argument("--plugin", action="append", default=[], metavar="MODUL", help="Python-Modul mit zusätzlichen Komponenten laden")
     sub = p.add_subparsers(dest="command", required=True)
 
@@ -111,14 +240,26 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("config", help="Konfiguration (.yaml/.yml/.json/.toml)")
     r.add_argument("-o", "--output", help="Ausgabedatei (Vorgabe: <config>.svg)")
     r.add_argument("--format", choices=["svg", "png", "pdf"])
-    r.add_argument("--theme", choices=["din", "simple"], help="überschreibt diagram.theme")
-    r.add_argument("--paper", choices=["auto", "A5", "A4", "A3", "none"], help="Blattformat, überschreibt diagram.paper")
-    r.add_argument(
-        "--orientation", choices=["auto", "landscape", "portrait"], help="Ausrichtung, überschreibt diagram.orientation"
-    )
-    r.add_argument("--dpi", type=int, default=200, help="Auflösung für PNG")
-    r.add_argument("--strict", action="store_true", help="Warnungen wie Fehler behandeln")
+    _add_render_options(r)
     r.set_defaults(func=cmd_render)
+
+    b = sub.add_parser(
+        "batch",
+        help="alle Konfigurationen eines Ordners rendern",
+        description="Rendert alle .yaml/.yml/.json/.toml-Dateien eines Ordners (rekursiv). "
+        f"Ohne Angaben: '{DEFAULT_CONFIG_DIR}' -> '{DEFAULT_OUTPUT_DIR}' neben der Programmdatei "
+        "(bzw. im Arbeitsverzeichnis). Das ist auch das Verhalten beim Doppelklick auf sld.exe.",
+    )
+    b.add_argument("input", nargs="?", help=f"Eingabeordner (Vorgabe: {DEFAULT_CONFIG_DIR})")
+    b.add_argument(
+        "-o", "--output", help=f"Ausgabeordner (Vorgabe: {DEFAULT_OUTPUT_DIR} neben dem Eingabeordner)"
+    )
+    b.add_argument(
+        "--format", action="append", choices=["svg", "png", "pdf"],
+        help="Ausgabeformat, mehrfach angebbar (Vorgabe: pdf)",
+    )
+    _add_render_options(b)
+    b.set_defaults(func=cmd_batch)
 
     v = sub.add_parser("validate", help="Konfiguration prüfen")
     v.add_argument("config")
@@ -141,6 +282,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             stream.reconfigure(errors="replace")  # type: ignore[attr-defined]
         except (AttributeError, ValueError):
             pass
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv and is_frozen():
+        # Doppelklick auf die exe: Standardordner verarbeiten, Fenster offen halten
+        code = main(["batch"])
+        if sys.stdin is not None and sys.stdin.isatty():
+            _pause()
+        return code
     args = build_parser().parse_args(argv)
     from sld.components import load_plugin
 

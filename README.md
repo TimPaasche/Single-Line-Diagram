@@ -25,6 +25,44 @@ Die Python-Abhängigkeiten werden von `pip` automatisch installiert:
 | `tomli` ≥ 2.0 | TOML-Loader, nur Python 3.10 | MIT |
 | `pytest` ≥ 7 | Tests, nur mit `[dev]` | MIT |
 
+## Windows: Installer / sld.exe (ohne Python)
+
+Unter [Releases](https://github.com/TimPaasche/Single-Line-Diagram/releases) gibt es
+`sld-<version>-setup.exe` (Installer) und `sld-<version>-windows-portable.zip`. Python wird dafür
+nicht benötigt, das Programm ist vollständig in `sld.exe` enthalten.
+
+Der Installer fragt nach dem Zielverzeichnis (Vorgabe `Dokumente\Single-Line-Diagram`, keine
+Administratorrechte nötig) und legt dort an:
+
+```
+sld.exe                    Doppelklick: alle Configs rendern
+Configs\                   eigene Konfigurationen (.yaml/.yml/.json/.toml)
+Configs\sld.schema.json    JSON-Schema für den Editor
+Configs\Beispiele\         Beispielkonfigurationen
+Outputs\                   erzeugte Pläne
+```
+
+* **Doppelklick auf `sld.exe`** (oder Startmenü „Alle Configs rendern"): alle Konfigurationen in
+  `Configs` (inkl. Unterordnern) werden als PDF nach `Outputs` geschrieben, die Unterordner-Struktur
+  bleibt erhalten. Das Fenster bleibt offen, bis Enter gedrückt wird.
+* **Kommandozeile**: alle Befehle und Flags funktionieren wie oben, z. B.
+  `sld.exe render D:\Projekte\anlage.yaml -o D:\Projekte\anlage.pdf --paper A3` oder
+  `sld.exe batch D:\Projekte\Configs -o D:\Projekte\Plots --format svg --format pdf`.
+  Optional fügt der Installer das Verzeichnis zur `PATH`-Variable hinzu, dann reicht `sld …`.
+* Bei der Deinstallation bleiben `Configs` und `Outputs` mit eigenen Dateien erhalten.
+
+**Release bauen** (Maintainer): ein Tag pushen, den Rest erledigt
+`.github/workflows/release.yml` (Tests, PyInstaller, Inno Setup, GitHub-Release):
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Lokal unter Windows: `pip install . pyinstaller`, dann in `packaging\`
+`pyinstaller --noconfirm --distpath ..\dist --workpath ..\build sld.spec` und
+`iscc /DAppVersion=0.2.0 sld.iss` ([Inno Setup 6](https://jrsoftware.org/isinfo.php)).
+
 ## Installation
 
 ### Variante A: mit `git clone`
@@ -85,6 +123,7 @@ sld schema -o sld.schema.json
 | Befehl | Zweck |
 |---|---|
 | `sld render <datei> [-o out.svg] [--format svg/png/pdf] [--theme din/simple] [--paper auto/A5/A4/A3/none] [--orientation auto/landscape/portrait] [--dpi 200] [--strict]` | Plan zeichnen. Das Format ergibt sich aus `--format` oder der Dateiendung. Bei Fehlern wird nichts geschrieben. |
+| `sld batch [ordner] [-o ausgabe] [--format pdf] [--format svg …] [--theme …] [--paper …] [--orientation …] [--dpi …] [--strict]` | Alle `.yaml/.yml/.json/.toml` eines Ordners (rekursiv) rendern. Vorgabe: `Configs` → `Outputs` (im Arbeitsverzeichnis bzw. neben `sld.exe`), Format PDF. Fehlerhafte Dateien werden gemeldet und übersprungen, Exit-Code 1. |
 | `sld validate <datei> [--strict]` | Konfiguration prüfen. Exit-Code 1 bei Fehlern, mit `--strict` auch bei Warnungen. |
 | `sld list-components [-v]` | Registrierte Komponenten mit Parametern anzeigen |
 | `sld schema [-o datei]` | JSON-Schema für die Autovervollständigung im Editor exportieren |

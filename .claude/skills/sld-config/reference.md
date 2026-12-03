@@ -17,12 +17,20 @@ Stand: entspricht `sld list-components -v` und `src/sld/schema/`. Bei Abweichung
 | Befehl | Zweck |
 |---|---|
 | `sld render <datei> [-o out.svg] [--format svg\|png\|pdf] [--theme din\|simple] [--paper auto\|A5\|A4\|A3\|none] [--orientation auto\|landscape\|portrait] [--dpi 200] [--strict]` | Plan zeichnen. Format aus `--format` oder Dateiendung; Vorgabe `<config>.svg`. Bei Fehlern wird nichts geschrieben. CLI-Optionen überschreiben `diagram.*`. |
+| `sld batch [ordner] [-o ausgabe] [--format pdf\|svg\|png …] [--theme …] [--paper …] [--orientation …] [--dpi …] [--strict]` | Alle Konfigurationen eines Ordners rekursiv rendern (`*.schema.json` wird übersprungen). Vorgabe: `Configs` → `Outputs` im Arbeitsverzeichnis bzw. neben `sld.exe`; mit Ordner aber ohne `-o`: `Outputs` neben dem Ordner. `--format` mehrfach angebbar, Vorgabe `pdf`. Unterordner bleiben erhalten; gleiche Namen mit anderer Endung → `name_json.pdf`. Fehlerhafte Dateien werden übersprungen, Exit-Code 1. |
 | `sld validate <datei> [--strict]` | Prüfen. Exit-Code 1 bei Fehlern, mit `--strict` auch bei Warnungen. |
 | `sld list-components [-v]` | Registrierte Komponenten und Parameter (`*` = Pflicht) |
 | `sld schema [-o datei]` | JSON-Schema für Editor-Autovervollständigung exportieren |
 | `sld --plugin modul …` | Python-Modul mit zusätzlichen Komponenten laden |
 
-Auch `python -m sld …` funktioniert.
+Auch `python -m sld …` funktioniert. `sld --version` zeigt die Version.
+
+**Windows-Programm (`sld.exe` aus dem Release-Installer)**: enthält Python und alle Abhängigkeiten.
+Der Installer legt im gewählten Verzeichnis `sld.exe`, `Configs\` (mit `sld.schema.json` und
+`Beispiele\`) und `Outputs\` an. Doppelklick auf `sld.exe` ohne Argumente = `sld batch`
+(alle Configs → PDF in Outputs, Fenster bleibt bis Enter offen). Auf der Kommandozeile gelten
+alle Befehle und Flags wie oben. Eigene Configs direkt in `Configs\` referenzieren das Schema mit
+`# yaml-language-server: $schema=./sld.schema.json`, Dateien in `Configs\Beispiele\` mit `../sld.schema.json`.
 
 ```python
 import sld
